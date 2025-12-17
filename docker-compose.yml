@@ -1,5 +1,3 @@
-version: "3.9"
-
 networks:
   agent_net:
 
@@ -9,6 +7,7 @@ volumes:
   redis_data:
   api_data:
   searxng_data:
+  postgres_data:
 
 services:
 
@@ -19,12 +18,12 @@ services:
     image: redis:7-alpine
     container_name: redis
     restart: unless-stopped
-    ports:
-      - "6379:6379"
     volumes:
       - redis_data:/data
     networks:
       - agent_net
+    expose:
+      - "6379"
 
   # =====================
   # FastAPI API (was MCP)
@@ -32,28 +31,50 @@ services:
   api:
     build: ./api
     container_name: api_fastapi
-    ports:
-      - "3333:3333"
     restart: unless-stopped
     networks:
       - agent_net
     volumes:
       - api_data:/app
+    expose:
+      - "3333"
 
   # =====================
-  # Evolution API (SQLite + Redis)
+  # PostgreSQL (For Evolution API)
+  # =====================
+  postgres:
+    image: postgres:15-alpine
+    container_name: postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: evolution
+      POSTGRES_PASSWORD: evolution_password
+      POSTGRES_DB: evolution
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    networks:
+      - agent_net
+    expose:
+      - "5432"
+
+  # =====================
+  # Evolution API (PostgreSQL + Redis)
   # =====================
   evolution-api:
     image: atendai/evolution-api:latest
     container_name: evolution_api
     restart: unless-stopped
-    ports:
-      - "8080:8080"
     environment:
       AUTHENTICATION_API_KEY: local
       DATABASE_ENABLED: "true"
-      DATABASE_PROVIDER: sqlite
-      DATABASE_CONNECTION_URI: file:/evolution/evolution.db
+      DATABASE_PROVIDER: postgresql
+      DATABASE_CONNECTION_URI: postgresql://evolution:evolution_password@postgres:5432/evolution
+      DATABASE_CONNECTION_CLIENT_NAME: evolution_client
+      DATABASE_SAVE_DATA_INSTANCE: "true"
+      DATABASE_SAVE_DATA_NEW_MESSAGE: "true"
+      DATABASE_SAVE_MESSAGE_UPDATE: "true"
+      DATABASE_SAVE_DATA_CONTACTS: "true"
+      DATABASE_SAVE_DATA_CHATS: "true"
       REDIS_ENABLED: "true"
       REDIS_URI: redis://redis:6379
       WEBHOOK_GLOBAL_URL: http://n8n:5678/webhook/evolution
@@ -62,8 +83,11 @@ services:
       - evolution_data:/evolution
     depends_on:
       - redis
+      - postgres
     networks:
       - agent_net
+    expose:
+      - "8080"
 
   # =====================
   # n8n (With Password)
@@ -96,7 +120,7 @@ services:
       N8N_DEFAULT_BINARY_DATA_MODE: filesystem
       N8N_BINARY_DATA_STORAGE_PATH: /files
 
-      GENERIC_TIMEZONE: Asia/Riyadh
+      GENERIC_TIMEZONE: Asia/Jerusalem
 
     volumes:
       - n8n_data:/home/node/.n8n
@@ -111,11 +135,11 @@ services:
     image: searxng/searxng:latest
     container_name: searxng
     restart: unless-stopped
-    ports:
-      - "8888:8888"
     volumes:
       - searxng_data:/etc/searxng
     environment:
       - SEARXNG_ADMIN_PASSWORD=""   # empty → no password
     networks:
       - agent_net
+    expose:
+      - "8888"
