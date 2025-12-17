@@ -1,0 +1,121 @@
+version: "3.9"
+
+networks:
+  agent_net:
+
+volumes:
+  evolution_data:
+  n8n_data:
+  redis_data:
+  api_data:
+  searxng_data:
+
+services:
+
+  # =====================
+  # Redis (For Evolution API)
+  # =====================
+  redis:
+    image: redis:7-alpine
+    container_name: redis
+    restart: unless-stopped
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    networks:
+      - agent_net
+
+  # =====================
+  # FastAPI API (was MCP)
+  # =====================
+  api:
+    build: ./api
+    container_name: api_fastapi
+    ports:
+      - "3333:3333"
+    restart: unless-stopped
+    networks:
+      - agent_net
+    volumes:
+      - api_data:/app
+
+  # =====================
+  # Evolution API (SQLite + Redis)
+  # =====================
+  evolution-api:
+    image: atendai/evolution-api:latest
+    container_name: evolution_api
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    environment:
+      AUTHENTICATION_API_KEY: local
+      DATABASE_ENABLED: "true"
+      DATABASE_PROVIDER: sqlite
+      DATABASE_CONNECTION_URI: file:/evolution/evolution.db
+      REDIS_ENABLED: "true"
+      REDIS_URI: redis://redis:6379
+      WEBHOOK_GLOBAL_URL: http://n8n:5678/webhook/evolution
+      LOG_LEVEL: info
+    volumes:
+      - evolution_data:/evolution
+    depends_on:
+      - redis
+    networks:
+      - agent_net
+
+  # =====================
+  # n8n (With Password)
+  # =====================
+  n8n:
+    image: n8nio/n8n:latest
+    container_name: n8n
+    restart: unless-stopped
+    ports:
+      - "5678:5678"
+    environment:
+      # ---- Auth ----
+      N8N_BASIC_AUTH_ACTIVE: "true"
+      N8N_BASIC_AUTH_USER: "admin"
+      N8N_BASIC_AUTH_PASSWORD: "StrongPassword123"
+
+      # ---- Performance ----
+      NODE_OPTIONS: "--max-old-space-size=4096"
+      EXECUTIONS_PROCESS: main
+      N8N_RUNNERS_ENABLED: "true"
+      N8N_PAYLOAD_SIZE_MAX: 64
+
+      # ---- Scripts ----
+      N8N_ALLOW_BUILTIN_MODULES: "*"
+      N8N_ALLOW_EXTERNAL_MODULES: "*"
+      NODE_FUNCTION_ALLOW_BUILTIN: "*"
+      NODE_FUNCTION_ALLOW_EXTERNAL: "*"
+
+      # ---- Storage ----
+      N8N_DEFAULT_BINARY_DATA_MODE: filesystem
+      N8N_BINARY_DATA_STORAGE_PATH: /files
+
+      GENERIC_TIMEZONE: Asia/Riyadh
+
+    volumes:
+      - n8n_data:/home/node/.n8n
+      - ./files:/files
+    networks:
+      - agent_net
+
+  # =====================
+  # SearxNG Local (No Auth)
+  # =====================
+  searxng:
+    image: searxng/searxng:latest
+    container_name: searxng
+    restart: unless-stopped
+    ports:
+      - "8888:8888"
+    volumes:
+      - searxng_data:/etc/searxng
+    environment:
+      - SEARXNG_ADMIN_PASSWORD=""   # empty → no password
+    networks:
+      - agent_net

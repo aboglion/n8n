@@ -1,0 +1,18 @@
+# Environment Variables
+.env
+
+# Python
+__pycache__/
+*.pyc
+venv/
+
+# Docker Volumes & Data
+n8n_data/
+evolution_data/
+redis_data/
+api_data/
+files/
+
+# OS Files
+.DS_Store
+Thumbs.db
