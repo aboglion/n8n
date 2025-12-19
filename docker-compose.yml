@@ -1,3 +1,12 @@
+# =====================
+# SHARED CONFIGURATION
+# =====================
+# Set your password here - used by both Home Assistant and n8n
+# Usage: SHARED_PASSWORD=YourSecurePassword123 docker-compose up -d
+# Or create a .env file with: SHARED_PASSWORD=YourSecurePassword123
+
+x-shared-password: &shared-password ${SHARED_PASSWORD:-ChangeThisPassword123}
+
 networks:
   agent_net:
 
@@ -8,6 +17,7 @@ volumes:
   api_data:
   searxng_data:
   postgres_data:
+  homeassistant_data:
 
 services:
 
@@ -102,7 +112,7 @@ services:
       # ---- Auth ----
       N8N_BASIC_AUTH_ACTIVE: "true"
       N8N_BASIC_AUTH_USER: "admin"
-      N8N_BASIC_AUTH_PASSWORD: "StrongPassword123"
+      N8N_BASIC_AUTH_PASSWORD: *shared-password
 
       # ---- Performance ----
       NODE_OPTIONS: "--max-old-space-size=4096"
@@ -143,3 +153,27 @@ services:
       - agent_net
     expose:
       - "8888"
+
+  # =====================
+  # Home Assistant (Smart Home Hub)
+  # =====================
+  homeassistant:
+    image: ghcr.io/home-assistant/home-assistant:stable
+    container_name: homeassistant
+    restart: unless-stopped
+    privileged: true
+    network_mode: host
+    environment:
+      # ---- Core Settings ----
+      TZ: Asia/Jerusalem
+
+      # ---- Authentication ----
+      # Initial admin password (username will be created on first setup)
+      HASS_HTTP_PASSWORD: *shared-password
+    volumes:
+      - homeassistant_data:/config
+      - /etc/localtime:/etc/localtime:ro
+      - /run/dbus:/run/dbus:ro
+    devices:
+      - /dev/ttyUSB0:/dev/ttyUSB0  # Zigbee/Z-Wave USB stick (if available)
+      - /dev/ttyACM0:/dev/ttyACM0  # Alternative USB device (if available)
